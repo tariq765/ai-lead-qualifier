@@ -41,8 +41,19 @@ function extractFallbackFields(text: string, current: LeadState): LeadState {
     next.whatsapp = phoneMatch[0].trim();
   }
 
-  const budgetMatch = text.match(/([$£€]\s?[\d,]+(?:\.\d+)?[kKmM]?|\d+[\d,]*\s?(?:usd|aed|gbp|pkr|k))/i);
-  if (budgetMatch) next.budget = budgetMatch[0].trim();
+  const budgetMatch = text.match(
+    /([$£€]\s?[\d,]+(?:\.\d+)?[kKmM]?|\d+[\d,]*(?:\.\d+)?\s?(?:dollars?|usd|aed|dirhams?|gbp|pounds?|euros?|pkr|sar|riyals?|lakh|crore|k))/i
+  );
+  if (budgetMatch) {
+    next.budget = budgetMatch[0].trim();
+  } else if (
+    next.name &&
+    next.need &&
+    !next.budget &&
+    /^\d[\d,]{1,10}(?:\.\d+)?$/.test(text.trim())
+  ) {
+    next.budget = `$${text.trim()}`;
+  }
 
   if (/\b(tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}\s?(?:am|pm))\b/i.test(text)) {
     next.preferredTime = text.trim().slice(0, 60);
