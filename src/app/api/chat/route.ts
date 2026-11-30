@@ -18,7 +18,12 @@ interface LeadState {
   status: "Booked" | "Qualified" | "In Chat";
 }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+const GEMINI_MODELS = [
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+];
 
 const NON_NAME_WORDS = new Set([
   "hi", "hello", "hey", "salam", "assalamualaikum", "aoa", "hola",
