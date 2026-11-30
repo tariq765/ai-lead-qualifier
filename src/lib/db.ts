@@ -1,5 +1,5 @@
 import { neon } from "@neondatabase/serverless";
-import { INITIAL_LEADS, type LeadRecord, type NicheId } from "@/lib/niches";
+import { DEFAULT_BUSINESS_INFO, INITIAL_LEADS, type LeadRecord, type NicheId } from "@/lib/niches";
 
 export interface UpsertLeadInput {
   id: string;
@@ -13,15 +13,6 @@ export interface UpsertLeadInput {
   status: "Booked" | "Qualified" | "In Chat";
   niche: NicheId;
 }
-
-const DEFAULT_BUSINESS_INFO: Record<NicheId, string> = {
-  real_estate:
-    "Office: Business Bay, Dubai. Timings: Mon-Sat 9 AM - 8 PM GST. 2BR Apartments in Dubai Marina start at $420,000. Off-plan payment plans: 60/40. Private viewings available daily.",
-  clinic:
-    "Clinic: Mayfair, London. Timings: Mon-Fri 9 AM - 6 PM, Sat 10 AM - 3 PM GMT. Invisalign starts at £2,800 (0% finance available). Dental implants from £2,200. Free 15-min initial assessment.",
-  agency:
-    "Studio: New York & Remote. Timings: Mon-Fri 9 AM - 6 PM EST. Custom Next.js + AI Automation packages start at $2,500. Delivery time: 2-4 weeks. Free 15-min discovery call.",
-};
 
 const memoryLeads: LeadRecord[] = [...INITIAL_LEADS];
 const memoryBusinessInfo: Record<NicheId, string> = { ...DEFAULT_BUSINESS_INFO };
@@ -99,22 +90,34 @@ export async function saveBusinessInfo(
   return "postgres";
 }
 
-export async function listLeads(): Promise<{ leads: LeadRecord[]; storage: "postgres" | "memory" }> {
+export async function listLeads(
+  niche?: NicheId
+): Promise<{ leads: LeadRecord[]; storage: "postgres" | "memory" }> {
   const sql = getSql();
   if (!sql) {
-    return { leads: memoryLeads, storage: "memory" };
+    const filtered = niche ? memoryLeads.filter((l) => l.niche === niche) : memoryLeads;
+    return { leads: filtered, storage: "memory" };
   }
 
   await ensureTable();
-  const rows = await sql`
-    SELECT id, name, email, whatsapp, need, budget, preferred_time, score, status, niche, created_at
-    FROM leads
-    ORDER BY updated_at DESC
-    LIMIT 50
-  `;
+  const rows = niche
+    ? await sql`
+        SELECT id, name, email, whatsapp, need, budget, preferred_time, score, status, niche, created_at
+        FROM leads
+        WHERE niche = ${niche}
+        ORDER BY updated_at DESC
+        LIMIT 50
+      `
+    : await sql`
+        SELECT id, name, email, whatsapp, need, budget, preferred_time, score, status, niche, created_at
+        FROM leads
+        ORDER BY updated_at DESC
+        LIMIT 50
+      `;
 
   if (rows.length === 0) {
-    return { leads: INITIAL_LEADS, storage: "postgres" };
+    const fallback = niche ? INITIAL_LEADS.filter((l) => l.niche === niche) : INITIAL_LEADS;
+    return { leads: fallback, storage: "postgres" };
   }
 
   const leads: LeadRecord[] = rows.map((r) => ({

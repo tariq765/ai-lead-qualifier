@@ -17,7 +17,13 @@ import {
   RotateCcw,
   MessageCircle,
 } from "lucide-react";
-import { INITIAL_LEADS, NICHES, type LeadRecord, type NicheId } from "@/lib/niches";
+import {
+  DEFAULT_BUSINESS_INFO,
+  INITIAL_LEADS,
+  NICHES,
+  type LeadRecord,
+  type NicheId,
+} from "@/lib/niches";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -52,74 +58,127 @@ const NICHE_ICONS: Record<NicheId, React.ReactNode> = {
   agency: <Briefcase className="h-4 w-4" />,
 };
 
-function createSessionId(): string {
-  return `lead-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+interface NicheSession {
+  sessionId: string;
+  messages: ChatMessage[];
+  activeLead: ActiveLeadState;
+}
+
+function createSessionId(niche: NicheId): string {
+  return `lead-${niche}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function createInitialSessions(): Record<NicheId, NicheSession> {
+  return {
+    real_estate: {
+      sessionId: createSessionId("real_estate"),
+      messages: [{ role: "assistant", content: NICHES.real_estate.greeting }],
+      activeLead: { ...EMPTY_LEAD },
+    },
+    clinic: {
+      sessionId: createSessionId("clinic"),
+      messages: [{ role: "assistant", content: NICHES.clinic.greeting }],
+      activeLead: { ...EMPTY_LEAD },
+    },
+    agency: {
+      sessionId: createSessionId("agency"),
+      messages: [{ role: "assistant", content: NICHES.agency.greeting }],
+      activeLead: { ...EMPTY_LEAD },
+    },
+  };
+}
+
+function createInitialLeadsByNiche(): Record<NicheId, LeadRecord[]> {
+  return {
+    real_estate: INITIAL_LEADS.filter((l) => l.niche === "real_estate"),
+    clinic: INITIAL_LEADS.filter((l) => l.niche === "clinic"),
+    agency: INITIAL_LEADS.filter((l) => l.niche === "agency"),
+  };
 }
 
 export default function HomePage() {
   const [nicheId, setNicheId] = useState<NicheId>("real_estate");
-  const [sessionId, setSessionId] = useState<string>(() => createSessionId());
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { role: "assistant", content: NICHES.real_estate.greeting },
-  ]);
+  const [sessionsByNiche, setSessionsByNiche] = useState<Record<NicheId, NicheSession>>(
+    () => createInitialSessions()
+  );
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [activeLead, setActiveLead] = useState<ActiveLeadState>(EMPTY_LEAD);
-  const [leads, setLeads] = useState<LeadRecord[]>(INITIAL_LEADS);
+  const [leadsByNiche, setLeadsByNiche] = useState<Record<NicheId, LeadRecord[]>>(
+    () => createInitialLeadsByNiche()
+  );
   const [aiMode, setAiMode] = useState<string>("ready");
   const [storageMode, setStorageMode] = useState<string>("loading");
-  const [businessInfo, setBusinessInfo] = useState<string>("");
+  const [businessInfoByNiche, setBusinessInfoByNiche] = useState<Record<NicheId, string>>({
+    ...DEFAULT_BUSINESS_INFO,
+  });
   const [savingInfo, setSavingInfo] = useState<boolean>(false);
   const [infoSaved, setInfoSaved] = useState<boolean>(false);
 
   const niche = NICHES[nicheId];
+  const currentSession = sessionsByNiche[nicheId];
+  const messages = currentSession.messages;
+  const activeLead = currentSession.activeLead;
+  const leads = leadsByNiche[nicheId];
+  const businessInfo = businessInfoByNiche[nicheId];
 
-  const fetchLeads = useCallback(async () => {
+  const fetchLeads = useCallback(async (targetNiche: NicheId, signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/leads", { cache: "no-store" });
+      const res = await fetch(`/api/leads?niche=${targetNiche}`, {
+        cache: "no-store",
+        signal,
+      });
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.leads)) {
-        setLeads(data.leads);
+        setLeadsByNiche((prev) => ({
+          ...prev,
+          [targetNiche]: data.leads,
+        }));
       }
       if (data.storage) {
         setStorageMode(data.storage);
       }
     } catch {
-      // Keep existing state on network error
+      // Keep existing state on network error or abort
     }
   }, []);
 
-  const fetchBusinessInfo = useCallback(async (targetNiche: NicheId) => {
+  const fetchBusinessInfo = useCallback(async (targetNiche: NicheId, signal?: AbortSignal) => {
     try {
-      const res = await fetch(`/api/business-info?niche=${targetNiche}`, { cache: "no-store" });
+      const res = await fetch(`/api/business-info?niche=${targetNiche}`, {
+        cache: "no-store",
+        signal,
+      });
       if (!res.ok) return;
       const data = await res.json();
       if (typeof data.info === "string") {
-        setBusinessInfo(data.info);
+        setBusinessInfoByNiche((prev) => ({
+          ...prev,
+          [targetNiche]: data.info,
+        }));
       }
     } catch {
-      // Keep existing state
+      // Keep existing state on network error or abort
     }
   }, []);
 
   useEffect(() => {
-    fetchLeads();
-  }, [fetchLeads]);
-
-  useEffect(() => {
-    fetchBusinessInfo(nicheId);
-  }, [fetchBusinessInfo, nicheId]);
+    const controller = new AbortController();
+    fetchLeads(nicheId, controller.signal);
+    fetchBusinessInfo(nicheId, controller.signal);
+    return () => controller.abort();
+  }, [fetchLeads, fetchBusinessInfo, nicheId]);
 
   const saveOwnerInfo = async () => {
     if (savingInfo) return;
+    const targetNiche = nicheId;
     setSavingInfo(true);
     setInfoSaved(false);
     try {
       const res = await fetch("/api/business-info", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ niche: nicheId, info: businessInfo }),
+        body: JSON.stringify({ niche: targetNiche, info: businessInfoByNiche[targetNiche] }),
       });
       if (res.ok) {
         setInfoSaved(true);
@@ -132,16 +191,19 @@ export default function HomePage() {
 
   const switchNiche = (nextNiche: NicheId) => {
     setNicheId(nextNiche);
-    setSessionId(createSessionId());
-    setMessages([{ role: "assistant", content: NICHES[nextNiche].greeting }]);
-    setActiveLead(EMPTY_LEAD);
     setInput("");
+    setInfoSaved(false);
   };
 
   const resetChat = () => {
-    setSessionId(createSessionId());
-    setMessages([{ role: "assistant", content: niche.greeting }]);
-    setActiveLead(EMPTY_LEAD);
+    setSessionsByNiche((prev) => ({
+      ...prev,
+      [nicheId]: {
+        sessionId: createSessionId(nicheId),
+        messages: [{ role: "assistant", content: niche.greeting }],
+        activeLead: { ...EMPTY_LEAD },
+      },
+    }));
     setInput("");
   };
 
@@ -149,8 +211,17 @@ export default function HomePage() {
     const text = (textOverride ?? input).trim();
     if (!text || loading) return;
 
-    const nextMessages: ChatMessage[] = [...messages, { role: "user", content: text }];
-    setMessages(nextMessages);
+    const targetNiche = nicheId;
+    const targetSession = sessionsByNiche[targetNiche];
+    const nextMessages: ChatMessage[] = [...targetSession.messages, { role: "user", content: text }];
+
+    setSessionsByNiche((prev) => ({
+      ...prev,
+      [targetNiche]: {
+        ...prev[targetNiche],
+        messages: nextMessages,
+      },
+    }));
     setInput("");
     setLoading(true);
 
@@ -159,16 +230,31 @@ export default function HomePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          niche: nicheId,
-          sessionId,
+          niche: targetNiche,
+          sessionId: targetSession.sessionId,
           messages: nextMessages,
-          leadState: activeLead,
+          leadState: targetSession.activeLead,
         }),
       });
       const data = await res.json();
 
       if (data.reply) {
-        setMessages([...nextMessages, { role: "assistant", content: data.reply }]);
+        setSessionsByNiche((prev) => ({
+          ...prev,
+          [targetNiche]: {
+            ...prev[targetNiche],
+            messages: [...nextMessages, { role: "assistant", content: data.reply }],
+            activeLead: data.leadState || prev[targetNiche].activeLead,
+          },
+        }));
+      } else if (data.leadState) {
+        setSessionsByNiche((prev) => ({
+          ...prev,
+          [targetNiche]: {
+            ...prev[targetNiche],
+            activeLead: data.leadState,
+          },
+        }));
       }
       if (data.mode) {
         setAiMode(data.mode);
@@ -177,14 +263,19 @@ export default function HomePage() {
         setStorageMode(data.storage);
       }
       if (data.leadState) {
-        setActiveLead(data.leadState);
-        await fetchLeads();
+        await fetchLeads(targetNiche);
       }
     } catch {
-      setMessages([
-        ...nextMessages,
-        { role: "assistant", content: "Sorry, something went wrong. Please try again." },
-      ]);
+      setSessionsByNiche((prev) => ({
+        ...prev,
+        [targetNiche]: {
+          ...prev[targetNiche],
+          messages: [
+            ...nextMessages,
+            { role: "assistant", content: "Sorry, something went wrong. Please try again." },
+          ],
+        },
+      }));
     } finally {
       setLoading(false);
     }
@@ -416,7 +507,13 @@ export default function HomePage() {
             <textarea
               rows={2}
               value={businessInfo}
-              onChange={(e) => setBusinessInfo(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                setBusinessInfoByNiche((prev) => ({
+                  ...prev,
+                  [nicheId]: value,
+                }));
+              }}
               placeholder="Enter office timings, prices, locations, and FAQs..."
               className="mt-2.5 w-full rounded-xl bg-slate-950 p-2.5 text-xs text-slate-200 placeholder-slate-500 ring-1 ring-slate-800 focus:ring-indigo-500 focus:outline-none"
             />
