@@ -10,6 +10,7 @@ interface ChatMessage {
 interface LeadState {
   name: string;
   email: string;
+  whatsapp: string;
   need: string;
   budget: string;
   preferredTime: string;
@@ -22,6 +23,11 @@ function extractFallbackFields(text: string, current: LeadState): LeadState {
   const emailMatch = text.match(/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/);
   if (emailMatch) next.email = emailMatch[0];
 
+  const phoneMatch = text.match(/(?:\+?\d[\d\s\-()]{7,16}\d)/);
+  if (phoneMatch && !/[$£€]/.test(text)) {
+    next.whatsapp = phoneMatch[0].trim();
+  }
+
   const budgetMatch = text.match(/([$£€]\s?[\d,]+(?:\.\d+)?[kKmM]?|\d+[\d,]*\s?(?:usd|aed|gbp|k))/i);
   if (budgetMatch) next.budget = budgetMatch[0].trim();
 
@@ -33,17 +39,17 @@ function extractFallbackFields(text: string, current: LeadState): LeadState {
     const nameMatch = text.match(/(?:i am|i'm|my name is|this is)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i);
     if (nameMatch) {
       next.name = nameMatch[1].trim();
-    } else if (text.trim().split(/\s+/).length <= 3 && !emailMatch && !budgetMatch) {
+    } else if (text.trim().split(/\s+/).length <= 3 && !emailMatch && !budgetMatch && !phoneMatch) {
       next.name = text.trim();
     }
   }
 
-  if (!next.need && text.trim().length > 8 && !emailMatch && text.trim() !== next.name) {
+  if (!next.need && text.trim().length > 8 && !emailMatch && !phoneMatch && text.trim() !== next.name) {
     next.need = text.trim().slice(0, 70);
   }
 
-  const filled = [next.name, next.email, next.need, next.budget, next.preferredTime].filter(Boolean).length;
-  if (next.preferredTime && (next.email || next.budget)) {
+  const filled = [next.name, next.email, next.whatsapp, next.need, next.budget, next.preferredTime].filter(Boolean).length;
+  if (next.preferredTime && (next.email || next.whatsapp)) {
     next.status = "Booked";
     next.score = "Hot";
   } else if (filled >= 2) {
@@ -58,26 +64,30 @@ function buildFallbackReply(lead: LeadState, businessName: string): string {
     return `Thanks for reaching out to ${businessName}! May I have your full name so I can personalize your request?`;
   }
   if (!lead.need) {
-    return `Nice to meet you, ${lead.name}! What specific service or project are you looking for today?`;
+    return `Nice to meet you, ${lead.name}! What specific service or property are you looking for today?`;
   }
   if (!lead.budget) {
-    return `Got it — "${lead.need}". What approximate budget range do you have in mind so I can match the best option?`;
+    return `Got it — "${lead.need}". What approximate budget range do you have in mind?`;
   }
   if (!lead.email) {
-    return `Perfect, ${lead.name}. What's the best email address to send your details and calendar invite to?`;
+    return `Perfect, ${lead.name}. What's the best email address to send your details to?`;
+  }
+  if (!lead.whatsapp) {
+    return `Thanks! Could you also share your WhatsApp number (with country code) so our team can reach you quickly?`;
   }
   if (!lead.preferredTime) {
-    return `Thanks! Lastly, what day and time works best for a quick consultation or viewing?`;
+    return `Great! Lastly, what day and time works best for a quick consultation or viewing?`;
   }
-  return `All set, ${lead.name}! Your appointment for "${lead.need}" is booked for ${lead.preferredTime}. We've sent a confirmation to ${lead.email} and saved your booking to our Owner CRM.`;
+  return `All set, ${lead.name}! Your appointment for "${lead.need}" is booked for ${lead.preferredTime}. We've saved your email (${lead.email}) & WhatsApp (${lead.whatsapp}) in our Owner CRM.`;
 }
 
 async function persistIfMeaningful(sessionId: string, nicheId: NicheId, lead: LeadState) {
-  if (!lead.name && !lead.email && !lead.need) return "none";
+  if (!lead.name && !lead.email && !lead.whatsapp && !lead.need) return "none";
   return upsertLead({
     id: sessionId,
     name: lead.name,
     email: lead.email,
+    whatsapp: lead.whatsapp,
     need: lead.need,
     budget: lead.budget,
     preferredTime: lead.preferredTime,
@@ -97,6 +107,7 @@ export async function POST(req: NextRequest) {
     const currentLead: LeadState = body.leadState || {
       name: "",
       email: "",
+      whatsapp: "",
       need: "",
       budget: "",
       preferredTime: "",
@@ -130,6 +141,7 @@ Respond ONLY with valid JSON (no markdown fences) in this exact shape:
   "leadState": {
     "name": "string or empty",
     "email": "string or empty",
+    "whatsapp": "phone/WhatsApp number with country code or empty",
     "need": "short summary of what they want, or empty",
     "budget": "string or empty",
     "preferredTime": "string or empty",

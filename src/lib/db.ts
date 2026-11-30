@@ -5,6 +5,7 @@ export interface UpsertLeadInput {
   id: string;
   name: string;
   email: string;
+  whatsapp: string;
   need: string;
   budget: string;
   preferredTime: string;
@@ -29,6 +30,7 @@ async function ensureTable() {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL DEFAULT '',
       email TEXT NOT NULL DEFAULT '',
+      whatsapp TEXT NOT NULL DEFAULT '',
       need TEXT NOT NULL DEFAULT '',
       budget TEXT NOT NULL DEFAULT '',
       preferred_time TEXT NOT NULL DEFAULT '',
@@ -39,6 +41,7 @@ async function ensureTable() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+  await sql`ALTER TABLE leads ADD COLUMN IF NOT EXISTS whatsapp TEXT NOT NULL DEFAULT ''`;
   tableInitialized = true;
 }
 
@@ -50,7 +53,7 @@ export async function listLeads(): Promise<{ leads: LeadRecord[]; storage: "post
 
   await ensureTable();
   const rows = await sql`
-    SELECT id, name, email, need, budget, preferred_time, score, status, niche, created_at
+    SELECT id, name, email, whatsapp, need, budget, preferred_time, score, status, niche, created_at
     FROM leads
     ORDER BY updated_at DESC
     LIMIT 50
@@ -64,6 +67,7 @@ export async function listLeads(): Promise<{ leads: LeadRecord[]; storage: "post
     id: String(r.id),
     name: String(r.name || "Website Visitor"),
     email: String(r.email || "Pending email..."),
+    whatsapp: String(r.whatsapp || ""),
     need: String(r.need || "Inquiring..."),
     budget: String(r.budget || "TBD"),
     preferredTime: String(r.preferred_time || "Not scheduled yet"),
@@ -88,6 +92,7 @@ export async function upsertLead(input: UpsertLeadInput): Promise<"postgres" | "
       id: input.id,
       name: input.name || "Website Visitor",
       email: input.email || "Pending email...",
+      whatsapp: input.whatsapp || "",
       need: input.need || "Inquiring...",
       budget: input.budget || "TBD",
       preferredTime: input.preferredTime || "Not scheduled yet",
@@ -107,11 +112,12 @@ export async function upsertLead(input: UpsertLeadInput): Promise<"postgres" | "
 
   await ensureTable();
   await sql`
-    INSERT INTO leads (id, name, email, need, budget, preferred_time, score, status, niche, updated_at)
+    INSERT INTO leads (id, name, email, whatsapp, need, budget, preferred_time, score, status, niche, updated_at)
     VALUES (
       ${input.id},
       ${input.name || "Website Visitor"},
       ${input.email || "Pending email..."},
+      ${input.whatsapp || ""},
       ${input.need || "Inquiring..."},
       ${input.budget || "TBD"},
       ${input.preferredTime || "Not scheduled yet"},
@@ -123,6 +129,7 @@ export async function upsertLead(input: UpsertLeadInput): Promise<"postgres" | "
     ON CONFLICT (id) DO UPDATE SET
       name = EXCLUDED.name,
       email = EXCLUDED.email,
+      whatsapp = EXCLUDED.whatsapp,
       need = EXCLUDED.need,
       budget = EXCLUDED.budget,
       preferred_time = EXCLUDED.preferred_time,

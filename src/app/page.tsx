@@ -15,6 +15,7 @@ import {
   UserCheck,
   Clock,
   RotateCcw,
+  MessageCircle,
 } from "lucide-react";
 import { INITIAL_LEADS, NICHES, type LeadRecord, type NicheId } from "@/lib/niches";
 
@@ -26,6 +27,7 @@ interface ChatMessage {
 interface ActiveLeadState {
   name: string;
   email: string;
+  whatsapp: string;
   need: string;
   budget: string;
   preferredTime: string;
@@ -36,6 +38,7 @@ interface ActiveLeadState {
 const EMPTY_LEAD: ActiveLeadState = {
   name: "",
   email: "",
+  whatsapp: "",
   need: "",
   budget: "",
   preferredTime: "",
@@ -324,7 +327,7 @@ export default function HomePage() {
                 Engine: {aiMode}
               </span>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
+            <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-6">
               <div>
                 <p className="text-slate-400">Name</p>
                 <p className="mt-0.5 font-medium text-white">{activeLead.name || "—"}</p>
@@ -336,6 +339,10 @@ export default function HomePage() {
               <div>
                 <p className="text-slate-400">Email</p>
                 <p className="mt-0.5 truncate font-medium text-white">{activeLead.email || "—"}</p>
+              </div>
+              <div>
+                <p className="text-slate-400">WhatsApp</p>
+                <p className="mt-0.5 truncate font-medium text-emerald-300">{activeLead.whatsapp || "—"}</p>
               </div>
               <div>
                 <p className="text-slate-400">Appointment</p>
@@ -387,10 +394,22 @@ export default function HomePage() {
                     <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
                       <Clock className="h-3 w-3" />
                       {lead.preferredTime} · {lead.email}
+                      {lead.whatsapp ? ` · ${lead.whatsapp}` : ""}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2 self-start sm:self-center">
+                    {lead.whatsapp && (
+                      <a
+                        href={`https://wa.me/${lead.whatsapp.replace(/[^\d]/g, "")}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-600/20 px-2.5 py-1 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-600/30"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </a>
+                    )}
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${
                         lead.status === "Booked"

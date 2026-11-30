@@ -4,6 +4,7 @@ export interface LeadRecord {
   id: string;
   name: string;
   email: string;
+  whatsapp: string;
   need: string;
   budget: string;
   preferredTime: string;
@@ -39,7 +40,7 @@ export const NICHES: Record<NicheId, NicheConfig> = {
       "Book a viewing for tomorrow at 4 PM",
     ],
     systemContext:
-      "You are the 24/7 AI Receptionist for Skyline Properties Dubai (luxury real estate). Your goal: warmly greet the visitor, collect their Name, Property Need/Area, Budget, Email, and Preferred Viewing/Call Time, and confirm the booking.",
+      "You are the 24/7 AI Receptionist for Skyline Properties Dubai (luxury real estate). Your goal: warmly greet the visitor, collect their Name, Property Need/Area, Budget, Email, WhatsApp Number, and Preferred Viewing/Call Time, and confirm the booking.",
   },
   clinic: {
     id: "clinic",
@@ -55,7 +56,7 @@ export const NICHES: Record<NicheId, NicheConfig> = {
       "Can we book Friday at 11 AM?",
     ],
     systemContext:
-      "You are the 24/7 AI Receptionist for Mayfair Dental & Smile Studio in London. Your goal: warmly greet the patient, collect their Name, Treatment Need, Budget/Insurance, Email, and Preferred Appointment Time, and confirm the booking.",
+      "You are the 24/7 AI Receptionist for Mayfair Dental & Smile Studio in London. Your goal: warmly greet the patient, collect their Name, Treatment Need, Budget/Insurance, Email, WhatsApp Number, and Preferred Appointment Time, and confirm the booking.",
   },
   agency: {
     id: "agency",
@@ -71,7 +72,7 @@ export const NICHES: Record<NicheId, NicheConfig> = {
       "Let's book a discovery call Thursday 2 PM EST",
     ],
     systemContext:
-      "You are the 24/7 AI Receptionist for Apex Growth & AI Studio in New York. Your goal: warmly greet the prospect, collect their Name, Project Need, Budget, Email, and Preferred Discovery Call Time, and confirm the booking.",
+      "You are the 24/7 AI Receptionist for Apex Growth & AI Studio in New York. Your goal: warmly greet the prospect, collect their Name, Project Need, Budget, Email, WhatsApp Number, and Preferred Discovery Call Time, and confirm the booking.",
   },
 };
 
@@ -80,6 +81,7 @@ export const INITIAL_LEADS: LeadRecord[] = [
     id: "lead-1",
     name: "Omar Al-Mansoor",
     email: "omar.m@emiratesinvest.ae",
+    whatsapp: "+971501234567",
     need: "2BR Marina Off-Plan Investment",
     budget: "$520,000",
     preferredTime: "Tomorrow, 4:00 PM GST",
@@ -92,6 +94,7 @@ export const INITIAL_LEADS: LeadRecord[] = [
     id: "lead-2",
     name: "Charlotte Davies",
     email: "charlotte.d@mayfairmail.co.uk",
+    whatsapp: "+447700900123",
     need: "Invisalign & Whitening Package",
     budget: "£3,200",
     preferredTime: "Friday, 11:30 AM GMT",
@@ -104,6 +107,7 @@ export const INITIAL_LEADS: LeadRecord[] = [
     id: "lead-3",
     name: "Marcus Vance",
     email: "marcus@vancehealth.io",
+    whatsapp: "+12125550198",
     need: "AI Lead Qualifier + CRM Sync",
     budget: "$4,000",
     preferredTime: "Thursday, 2:00 PM EST",
