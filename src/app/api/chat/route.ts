@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NICHES, type NicheId } from "@/lib/niches";
-import { upsertLead } from "@/lib/db";
+import { getBusinessInfo, upsertLead } from "@/lib/db";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -168,7 +168,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const { info: ownerInfo } = await getBusinessInfo(nicheId);
+
     const prompt = `${niche.systemContext}
+
+Owner Business Info, Pricing & Timings (use this to answer customer questions accurately):
+${ownerInfo}
 
 Current collected lead info: ${JSON.stringify(currentLead)}
 Conversation so far:

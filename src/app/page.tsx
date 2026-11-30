@@ -68,6 +68,9 @@ export default function HomePage() {
   const [leads, setLeads] = useState<LeadRecord[]>(INITIAL_LEADS);
   const [aiMode, setAiMode] = useState<string>("ready");
   const [storageMode, setStorageMode] = useState<string>("loading");
+  const [businessInfo, setBusinessInfo] = useState<string>("");
+  const [savingInfo, setSavingInfo] = useState<boolean>(false);
+  const [infoSaved, setInfoSaved] = useState<boolean>(false);
 
   const niche = NICHES[nicheId];
 
@@ -87,9 +90,45 @@ export default function HomePage() {
     }
   }, []);
 
+  const fetchBusinessInfo = useCallback(async (targetNiche: NicheId) => {
+    try {
+      const res = await fetch(`/api/business-info?niche=${targetNiche}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.info === "string") {
+        setBusinessInfo(data.info);
+      }
+    } catch {
+      // Keep existing state
+    }
+  }, []);
+
   useEffect(() => {
     fetchLeads();
   }, [fetchLeads]);
+
+  useEffect(() => {
+    fetchBusinessInfo(nicheId);
+  }, [fetchBusinessInfo, nicheId]);
+
+  const saveOwnerInfo = async () => {
+    if (savingInfo) return;
+    setSavingInfo(true);
+    setInfoSaved(false);
+    try {
+      const res = await fetch("/api/business-info", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ niche: nicheId, info: businessInfo }),
+      });
+      if (res.ok) {
+        setInfoSaved(true);
+        setTimeout(() => setInfoSaved(false), 3000);
+      }
+    } finally {
+      setSavingInfo(false);
+    }
+  };
 
   const switchNiche = (nextNiche: NicheId) => {
     setNicheId(nextNiche);
@@ -353,6 +392,34 @@ export default function HomePage() {
                 <p className="mt-0.5 font-semibold text-indigo-300">{activeLead.status}</p>
               </div>
             </div>
+          </div>
+
+          {/* Owner Business Info / FAQ (AI Knowledge Base) */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  Owner Business Info &amp; Pricing (AI Knowledge Base)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  AI uses these exact prices, timings &amp; details for {niche.label}
+                </p>
+              </div>
+              <button
+                onClick={saveOwnerInfo}
+                disabled={savingInfo}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {savingInfo ? "Saving..." : infoSaved ? "Saved!" : "Save Info"}
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={businessInfo}
+              onChange={(e) => setBusinessInfo(e.target.value)}
+              placeholder="Enter office timings, prices, locations, and FAQs..."
+              className="mt-2.5 w-full rounded-xl bg-slate-950 p-2.5 text-xs text-slate-200 placeholder-slate-500 ring-1 ring-slate-800 focus:ring-indigo-500 focus:outline-none"
+            />
           </div>
 
           {/* Owner CRM Table */}

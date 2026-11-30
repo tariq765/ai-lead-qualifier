@@ -14,7 +14,17 @@ export interface UpsertLeadInput {
   niche: NicheId;
 }
 
+const DEFAULT_BUSINESS_INFO: Record<NicheId, string> = {
+  real_estate:
+    "Office: Business Bay, Dubai. Timings: Mon-Sat 9 AM - 8 PM GST. 2BR Apartments in Dubai Marina start at $420,000. Off-plan payment plans: 60/40. Private viewings available daily.",
+  clinic:
+    "Clinic: Mayfair, London. Timings: Mon-Fri 9 AM - 6 PM, Sat 10 AM - 3 PM GMT. Invisalign starts at £2,800 (0% finance available). Dental implants from £2,200. Free 15-min initial assessment.",
+  agency:
+    "Studio: New York & Remote. Timings: Mon-Fri 9 AM - 6 PM EST. Custom Next.js + AI Automation packages start at $2,500. Delivery time: 2-4 weeks. Free 15-min discovery call.",
+};
+
 const memoryLeads: LeadRecord[] = [...INITIAL_LEADS];
+const memoryBusinessInfo: Record<NicheId, string> = { ...DEFAULT_BUSINESS_INFO };
 let tableInitialized = false;
 
 function getSql() {
@@ -42,7 +52,51 @@ async function ensureTable() {
     )
   `;
   await sql`ALTER TABLE leads ADD COLUMN IF NOT EXISTS whatsapp TEXT NOT NULL DEFAULT ''`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS business_settings (
+      niche TEXT PRIMARY KEY,
+      info TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
   tableInitialized = true;
+}
+
+export async function getBusinessInfo(
+  niche: NicheId
+): Promise<{ info: string; storage: "postgres" | "memory" }> {
+  const sql = getSql();
+  if (!sql) {
+    return { info: memoryBusinessInfo[niche] || DEFAULT_BUSINESS_INFO[niche], storage: "memory" };
+  }
+
+  await ensureTable();
+  const rows = await sql`SELECT info FROM business_settings WHERE niche = ${niche} LIMIT 1`;
+  if (rows.length === 0 || !rows[0].info) {
+    return { info: DEFAULT_BUSINESS_INFO[niche], storage: "postgres" };
+  }
+  return { info: String(rows[0].info), storage: "postgres" };
+}
+
+export async function saveBusinessInfo(
+  niche: NicheId,
+  info: string
+): Promise<"postgres" | "memory"> {
+  const sql = getSql();
+  if (!sql) {
+    memoryBusinessInfo[niche] = info;
+    return "memory";
+  }
+
+  await ensureTable();
+  await sql`
+    INSERT INTO business_settings (niche, info, updated_at)
+    VALUES (${niche}, ${info}, NOW())
+    ON CONFLICT (niche) DO UPDATE SET
+      info = EXCLUDED.info,
+      updated_at = NOW()
+  `;
+  return "postgres";
 }
 
 export async function listLeads(): Promise<{ leads: LeadRecord[]; storage: "postgres" | "memory" }> {
