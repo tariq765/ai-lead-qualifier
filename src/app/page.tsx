@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Bot,
   Building2,
   CalendarCheck,
   CheckCircle2,
+  Database,
   Flame,
   Send,
   Sparkles,
@@ -48,8 +49,13 @@ const NICHE_ICONS: Record<NicheId, React.ReactNode> = {
   agency: <Briefcase className="h-4 w-4" />,
 };
 
+function createSessionId(): string {
+  return `lead-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export default function HomePage() {
   const [nicheId, setNicheId] = useState<NicheId>("real_estate");
+  const [sessionId, setSessionId] = useState<string>(() => createSessionId());
   const [messages, setMessages] = useState<ChatMessage[]>([
     { role: "assistant", content: NICHES.real_estate.greeting },
   ]);
@@ -58,17 +64,40 @@ export default function HomePage() {
   const [activeLead, setActiveLead] = useState<ActiveLeadState>(EMPTY_LEAD);
   const [leads, setLeads] = useState<LeadRecord[]>(INITIAL_LEADS);
   const [aiMode, setAiMode] = useState<string>("ready");
+  const [storageMode, setStorageMode] = useState<string>("loading");
 
   const niche = NICHES[nicheId];
 
+  const fetchLeads = useCallback(async () => {
+    try {
+      const res = await fetch("/api/leads", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.leads)) {
+        setLeads(data.leads);
+      }
+      if (data.storage) {
+        setStorageMode(data.storage);
+      }
+    } catch {
+      // Keep existing state on network error
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchLeads();
+  }, [fetchLeads]);
+
   const switchNiche = (nextNiche: NicheId) => {
     setNicheId(nextNiche);
+    setSessionId(createSessionId());
     setMessages([{ role: "assistant", content: NICHES[nextNiche].greeting }]);
     setActiveLead(EMPTY_LEAD);
     setInput("");
   };
 
   const resetChat = () => {
+    setSessionId(createSessionId());
     setMessages([{ role: "assistant", content: niche.greeting }]);
     setActiveLead(EMPTY_LEAD);
     setInput("");
@@ -89,6 +118,7 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           niche: nicheId,
+          sessionId,
           messages: nextMessages,
           leadState: activeLead,
         }),
@@ -101,31 +131,12 @@ export default function HomePage() {
       if (data.mode) {
         setAiMode(data.mode);
       }
+      if (data.storage && data.storage !== "none") {
+        setStorageMode(data.storage);
+      }
       if (data.leadState) {
-        const updated: ActiveLeadState = data.leadState;
-        setActiveLead(updated);
-
-        if (updated.name || updated.email || updated.need) {
-          setLeads((prev) => {
-            const liveId = `live-${nicheId}`;
-            const record: LeadRecord = {
-              id: liveId,
-              name: updated.name || "Website Visitor",
-              email: updated.email || "Pending email...",
-              need: updated.need || "Inquiring...",
-              budget: updated.budget || "TBD",
-              preferredTime: updated.preferredTime || "Not scheduled yet",
-              score: updated.score || "New",
-              status: updated.status || "In Chat",
-              niche: nicheId,
-              createdAt: "Just now",
-            };
-            const exists = prev.some((l) => l.id === liveId);
-            return exists
-              ? prev.map((l) => (l.id === liveId ? record : l))
-              : [record, ...prev];
-          });
-        }
+        setActiveLead(data.leadState);
+        await fetchLeads();
       }
     } catch {
       setMessages([
@@ -198,11 +209,11 @@ export default function HomePage() {
             </div>
             <button
               onClick={resetChat}
-              title="Reset Demo Chat"
+              title="Start New Customer Chat"
               className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-slate-300 ring-1 ring-slate-700 hover:bg-slate-800"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset
+              New Chat
             </button>
           </div>
 
@@ -343,7 +354,10 @@ export default function HomePage() {
               <h3 className="text-sm font-semibold text-white">
                 Owner CRM &amp; Booked Appointments
               </h3>
-              <span className="text-xs text-slate-400">Auto-updates from chat</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] text-slate-300">
+                <Database className="h-3 w-3 text-emerald-400" />
+                {storageMode === "postgres" ? "PostgreSQL Connected" : "Demo Storage"}
+              </span>
             </div>
             <div className="divide-y divide-slate-800/80">
               {leads.map((lead) => (
@@ -364,7 +378,7 @@ export default function HomePage() {
                         {lead.score}
                       </span>
                       <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
-                        {NICHES[lead.niche].label}
+                        {NICHES[lead.niche]?.label || lead.niche}
                       </span>
                     </div>
                     <p className="text-xs text-slate-300">

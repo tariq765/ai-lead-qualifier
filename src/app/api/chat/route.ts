@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NICHES, type NicheId } from "@/lib/niches";
+import { upsertLead } from "@/lib/db";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -68,7 +69,22 @@ function buildFallbackReply(lead: LeadState, businessName: string): string {
   if (!lead.preferredTime) {
     return `Thanks! Lastly, what day and time works best for a quick consultation or viewing?`;
   }
-  return `All set, ${lead.name}! Your appointment for "${lead.need}" is booked for ${lead.preferredTime}. We've sent a confirmation to ${lead.email} and added you to our Owner CRM.`;
+  return `All set, ${lead.name}! Your appointment for "${lead.need}" is booked for ${lead.preferredTime}. We've sent a confirmation to ${lead.email} and saved your booking to our Owner CRM.`;
+}
+
+async function persistIfMeaningful(sessionId: string, nicheId: NicheId, lead: LeadState) {
+  if (!lead.name && !lead.email && !lead.need) return "none";
+  return upsertLead({
+    id: sessionId,
+    name: lead.name,
+    email: lead.email,
+    need: lead.need,
+    budget: lead.budget,
+    preferredTime: lead.preferredTime,
+    score: lead.score,
+    status: lead.status,
+    niche: nicheId,
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -76,6 +92,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const nicheId = (body.niche as NicheId) || "real_estate";
     const niche = NICHES[nicheId] || NICHES.real_estate;
+    const sessionId = String(body.sessionId || `session-${nicheId}`);
     const messages = (body.messages as ChatMessage[]) || [];
     const currentLead: LeadState = body.leadState || {
       name: "",
@@ -92,10 +109,12 @@ export async function POST(req: NextRequest) {
 
     if (!apiKey) {
       const updatedLead = extractFallbackFields(lastUserMsg, currentLead);
+      const storage = await persistIfMeaningful(sessionId, nicheId, updatedLead);
       return NextResponse.json({
         reply: buildFallbackReply(updatedLead, niche.businessName),
         leadState: updatedLead,
         mode: "demo",
+        storage,
       });
     }
 
@@ -133,21 +152,26 @@ Respond ONLY with valid JSON (no markdown fences) in this exact shape:
 
     if (!geminiRes.ok) {
       const updatedLead = extractFallbackFields(lastUserMsg, currentLead);
+      const storage = await persistIfMeaningful(sessionId, nicheId, updatedLead);
       return NextResponse.json({
         reply: buildFallbackReply(updatedLead, niche.businessName),
         leadState: updatedLead,
         mode: "demo-fallback",
+        storage,
       });
     }
 
     const data = await geminiRes.json();
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
     const parsed = JSON.parse(rawText);
+    const updatedLead: LeadState = parsed.leadState || currentLead;
+    const storage = await persistIfMeaningful(sessionId, nicheId, updatedLead);
 
     return NextResponse.json({
-      reply: parsed.reply || buildFallbackReply(currentLead, niche.businessName),
-      leadState: parsed.leadState || currentLead,
+      reply: parsed.reply || buildFallbackReply(updatedLead, niche.businessName),
+      leadState: updatedLead,
       mode: "gemini-live",
+      storage,
     });
   } catch {
     return NextResponse.json(
