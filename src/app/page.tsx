@@ -1,0 +1,399 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Bot,
+  Building2,
+  CalendarCheck,
+  CheckCircle2,
+  Flame,
+  Send,
+  Sparkles,
+  Stethoscope,
+  Briefcase,
+  UserCheck,
+  Clock,
+  RotateCcw,
+} from "lucide-react";
+import { INITIAL_LEADS, NICHES, type LeadRecord, type NicheId } from "@/lib/niches";
+
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+interface ActiveLeadState {
+  name: string;
+  email: string;
+  need: string;
+  budget: string;
+  preferredTime: string;
+  score: "Hot" | "Warm" | "New";
+  status: "Booked" | "Qualified" | "In Chat";
+}
+
+const EMPTY_LEAD: ActiveLeadState = {
+  name: "",
+  email: "",
+  need: "",
+  budget: "",
+  preferredTime: "",
+  score: "New",
+  status: "In Chat",
+};
+
+const NICHE_ICONS: Record<NicheId, React.ReactNode> = {
+  real_estate: <Building2 className="h-4 w-4" />,
+  clinic: <Stethoscope className="h-4 w-4" />,
+  agency: <Briefcase className="h-4 w-4" />,
+};
+
+export default function HomePage() {
+  const [nicheId, setNicheId] = useState<NicheId>("real_estate");
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { role: "assistant", content: NICHES.real_estate.greeting },
+  ]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [activeLead, setActiveLead] = useState<ActiveLeadState>(EMPTY_LEAD);
+  const [leads, setLeads] = useState<LeadRecord[]>(INITIAL_LEADS);
+  const [aiMode, setAiMode] = useState<string>("ready");
+
+  const niche = NICHES[nicheId];
+
+  const switchNiche = (nextNiche: NicheId) => {
+    setNicheId(nextNiche);
+    setMessages([{ role: "assistant", content: NICHES[nextNiche].greeting }]);
+    setActiveLead(EMPTY_LEAD);
+    setInput("");
+  };
+
+  const resetChat = () => {
+    setMessages([{ role: "assistant", content: niche.greeting }]);
+    setActiveLead(EMPTY_LEAD);
+    setInput("");
+  };
+
+  const sendMessage = async (textOverride?: string) => {
+    const text = (textOverride ?? input).trim();
+    if (!text || loading) return;
+
+    const nextMessages: ChatMessage[] = [...messages, { role: "user", content: text }];
+    setMessages(nextMessages);
+    setInput("");
+    setLoading(true);
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          niche: nicheId,
+          messages: nextMessages,
+          leadState: activeLead,
+        }),
+      });
+      const data = await res.json();
+
+      if (data.reply) {
+        setMessages([...nextMessages, { role: "assistant", content: data.reply }]);
+      }
+      if (data.mode) {
+        setAiMode(data.mode);
+      }
+      if (data.leadState) {
+        const updated: ActiveLeadState = data.leadState;
+        setActiveLead(updated);
+
+        if (updated.name || updated.email || updated.need) {
+          setLeads((prev) => {
+            const liveId = `live-${nicheId}`;
+            const record: LeadRecord = {
+              id: liveId,
+              name: updated.name || "Website Visitor",
+              email: updated.email || "Pending email...",
+              need: updated.need || "Inquiring...",
+              budget: updated.budget || "TBD",
+              preferredTime: updated.preferredTime || "Not scheduled yet",
+              score: updated.score || "New",
+              status: updated.status || "In Chat",
+              niche: nicheId,
+              createdAt: "Just now",
+            };
+            const exists = prev.some((l) => l.id === liveId);
+            return exists
+              ? prev.map((l) => (l.id === liveId ? record : l))
+              : [record, ...prev];
+          });
+        }
+      }
+    } catch {
+      setMessages([
+        ...nextMessages,
+        { role: "assistant", content: "Sorry, something went wrong. Please try again." },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const bookedCount = leads.filter((l) => l.status === "Booked").length;
+  const hotCount = leads.filter((l) => l.score === "Hot").length;
+
+  return (
+    <main className="min-h-screen bg-[#090d16] text-slate-100">
+      {/* Top Header */}
+      <header className="border-b border-slate-800/80 bg-slate-950/70 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600/20 text-indigo-400 ring-1 ring-indigo-500/30">
+              <Bot className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight text-white">
+                AI Receptionist &amp; Lead Qualifier
+              </h1>
+              <p className="text-xs text-slate-400">
+                24/7 Automated Customer Chat + Instant Appointment Booking + Owner CRM
+              </p>
+            </div>
+          </div>
+
+          {/* Niche Switcher */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(Object.keys(NICHES) as NicheId[]).map((id) => {
+              const active = id === nicheId;
+              return (
+                <button
+                  key={id}
+                  onClick={() => switchNiche(id)}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? "bg-indigo-600 text-white shadow-sm shadow-indigo-500/30"
+                      : "bg-slate-900 text-slate-300 ring-1 ring-slate-800 hover:bg-slate-800"
+                  }`}
+                >
+                  {NICHE_ICONS[id]}
+                  {NICHES[id].label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Split View */}
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
+        {/* Left: Customer AI Chat */}
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 lg:col-span-5">
+          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/90 px-4 py-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                <h2 className="text-sm font-semibold text-white">{niche.businessName}</h2>
+              </div>
+              <p className="text-xs text-slate-400">
+                {niche.city} · {niche.tagline}
+              </p>
+            </div>
+            <button
+              onClick={resetChat}
+              title="Reset Demo Chat"
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-slate-300 ring-1 ring-slate-700 hover:bg-slate-800"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </button>
+          </div>
+
+          {/* Messages */}
+          <div className="flex-1 space-y-3 overflow-y-auto p-4" style={{ minHeight: 360, maxHeight: 440 }}>
+            {messages.map((m, idx) => (
+              <div
+                key={idx}
+                className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                    m.role === "user"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-800/90 text-slate-100 ring-1 ring-slate-700/70"
+                  }`}
+                >
+                  {m.content}
+                </div>
+              </div>
+            ))}
+            {loading && (
+              <div className="flex justify-start">
+                <div className="rounded-2xl bg-slate-800 px-3.5 py-2 text-xs text-slate-400">
+                  AI Receptionist is typing...
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Quick Demo Prompts */}
+          <div className="border-t border-slate-800/80 bg-slate-950/40 px-4 py-2.5">
+            <p className="mb-1.5 flex items-center gap-1 text-[11px] font-medium text-slate-400">
+              <Sparkles className="h-3 w-3 text-indigo-400" />
+              1-Click Test Prompts:
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {niche.quickPrompts.map((q) => (
+                <button
+                  key={q}
+                  onClick={() => sendMessage(q)}
+                  className="rounded-md bg-slate-800/80 px-2 py-1 text-[11px] text-slate-300 ring-1 ring-slate-700 hover:bg-slate-700"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Input */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage();
+            }}
+            className="flex items-center gap-2 border-t border-slate-800 bg-slate-900 p-3"
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Type as a customer (name, budget, time)..."
+              className="flex-1 rounded-xl bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 ring-1 ring-slate-800 focus:ring-indigo-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-500 disabled:opacity-40"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </section>
+
+        {/* Right: Owner CRM & Live Extraction */}
+        <section className="flex flex-col gap-5 lg:col-span-7">
+          {/* Stats */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Total Qualified Leads</span>
+                <UserCheck className="h-4 w-4 text-indigo-400" />
+              </div>
+              <p className="mt-2 text-2xl font-bold text-white">{leads.length}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Hot Leads Ready</span>
+                <Flame className="h-4 w-4 text-amber-400" />
+              </div>
+              <p className="mt-2 text-2xl font-bold text-white">{hotCount}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Appointments Booked</span>
+                <CalendarCheck className="h-4 w-4 text-emerald-400" />
+              </div>
+              <p className="mt-2 text-2xl font-bold text-white">{bookedCount}</p>
+            </div>
+          </div>
+
+          {/* Live Extracted Card */}
+          <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/20 p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                Live AI Lead Extraction (Current Chat)
+              </h3>
+              <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-300 ring-1 ring-slate-700">
+                Engine: {aiMode}
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
+              <div>
+                <p className="text-slate-400">Name</p>
+                <p className="mt-0.5 font-medium text-white">{activeLead.name || "—"}</p>
+              </div>
+              <div>
+                <p className="text-slate-400">Budget</p>
+                <p className="mt-0.5 font-medium text-emerald-300">{activeLead.budget || "—"}</p>
+              </div>
+              <div>
+                <p className="text-slate-400">Email</p>
+                <p className="mt-0.5 truncate font-medium text-white">{activeLead.email || "—"}</p>
+              </div>
+              <div>
+                <p className="text-slate-400">Appointment</p>
+                <p className="mt-0.5 font-medium text-white">{activeLead.preferredTime || "—"}</p>
+              </div>
+              <div>
+                <p className="text-slate-400">Status</p>
+                <p className="mt-0.5 font-semibold text-indigo-300">{activeLead.status}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Owner CRM Table */}
+          <div className="flex-1 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60">
+            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+              <h3 className="text-sm font-semibold text-white">
+                Owner CRM &amp; Booked Appointments
+              </h3>
+              <span className="text-xs text-slate-400">Auto-updates from chat</span>
+            </div>
+            <div className="divide-y divide-slate-800/80">
+              {leads.map((lead) => (
+                <div
+                  key={lead.id}
+                  className="flex flex-col justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-white">{lead.name}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          lead.score === "Hot"
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-sky-500/20 text-sky-300"
+                        }`}
+                      >
+                        {lead.score}
+                      </span>
+                      <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
+                        {NICHES[lead.niche].label}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300">
+                      {lead.need} · <span className="text-emerald-400">{lead.budget}</span>
+                    </p>
+                    <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <Clock className="h-3 w-3" />
+                      {lead.preferredTime} · {lead.email}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-start sm:self-center">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${
+                        lead.status === "Booked"
+                          ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
+                          : "bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/30"
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {lead.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
