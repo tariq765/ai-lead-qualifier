@@ -18,6 +18,19 @@ interface LeadState {
   status: "Booked" | "Qualified" | "In Chat";
 }
 
+const NON_NAME_WORDS = new Set([
+  "hi", "hello", "hey", "salam", "assalamualaikum", "aoa", "hola",
+  "yes", "no", "ok", "okay", "sure", "thanks", "thank", "please",
+  "price", "cost", "info", "details", "help", "booking", "book",
+]);
+
+function looksLikeGreetingOrQuestion(text: string): boolean {
+  const clean = text.trim().toLowerCase().replace(/[!.,?]+$/g, "");
+  if (!clean || text.includes("?")) return true;
+  const words = clean.split(/\s+/);
+  return words.every((w) => NON_NAME_WORDS.has(w));
+}
+
 function extractFallbackFields(text: string, current: LeadState): LeadState {
   const next = { ...current };
   const emailMatch = text.match(/[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/);
@@ -28,7 +41,7 @@ function extractFallbackFields(text: string, current: LeadState): LeadState {
     next.whatsapp = phoneMatch[0].trim();
   }
 
-  const budgetMatch = text.match(/([$£€]\s?[\d,]+(?:\.\d+)?[kKmM]?|\d+[\d,]*\s?(?:usd|aed|gbp|k))/i);
+  const budgetMatch = text.match(/([$£€]\s?[\d,]+(?:\.\d+)?[kKmM]?|\d+[\d,]*\s?(?:usd|aed|gbp|pkr|k))/i);
   if (budgetMatch) next.budget = budgetMatch[0].trim();
 
   if (/\b(tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}\s?(?:am|pm))\b/i.test(text)) {
@@ -36,15 +49,28 @@ function extractFallbackFields(text: string, current: LeadState): LeadState {
   }
 
   if (!next.name) {
-    const nameMatch = text.match(/(?:i am|i'm|my name is|this is)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i);
+    const nameMatch = text.match(/(?:i am|i'm|my name is|this is|name is)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i);
     if (nameMatch) {
       next.name = nameMatch[1].trim();
-    } else if (text.trim().split(/\s+/).length <= 3 && !emailMatch && !budgetMatch && !phoneMatch) {
+    } else if (
+      text.trim().split(/\s+/).length <= 3 &&
+      !emailMatch &&
+      !budgetMatch &&
+      !phoneMatch &&
+      !looksLikeGreetingOrQuestion(text)
+    ) {
       next.name = text.trim();
     }
   }
 
-  if (!next.need && text.trim().length > 8 && !emailMatch && !phoneMatch && text.trim() !== next.name) {
+  if (
+    !next.need &&
+    text.trim().length > 8 &&
+    !emailMatch &&
+    !phoneMatch &&
+    !looksLikeGreetingOrQuestion(text) &&
+    text.trim() !== next.name
+  ) {
     next.need = text.trim().slice(0, 70);
   }
 
@@ -59,26 +85,39 @@ function extractFallbackFields(text: string, current: LeadState): LeadState {
   return next;
 }
 
-function buildFallbackReply(lead: LeadState, businessName: string): string {
+function buildFallbackReply(lead: LeadState, lastUserMsg: string, businessName: string): string {
+  const low = lastUserMsg.toLowerCase();
+  const isGreeting = looksLikeGreetingOrQuestion(lastUserMsg) && !lastUserMsg.includes("?");
+
   if (!lead.name) {
-    return `Thanks for reaching out to ${businessName}! May I have your full name so I can personalize your request?`;
+    if (lead.need) {
+      return `Got it! We'd love to help you with "${lead.need}" at ${businessName}. Before we go further, may I know your name?`;
+    }
+    if (isGreeting) {
+      return `Hello! Welcome to ${businessName}. I'm your 24/7 AI Receptionist — may I have your name first so I can assist you?`;
+    }
+    return `Thanks for reaching out to ${businessName}! I'd be happy to help with that. First, what is your name?`;
   }
+
   if (!lead.need) {
-    return `Nice to meet you, ${lead.name}! What specific service or property are you looking for today?`;
+    return `Nice to meet you, ${lead.name}! What are you looking for today (for example: buying a property, booking a consultation, or pricing)?`;
   }
   if (!lead.budget) {
-    return `Got it — "${lead.need}". What approximate budget range do you have in mind?`;
+    return `Sounds great, ${lead.name}! To share the best options for "${lead.need}", what approximate budget do you have in mind?`;
   }
   if (!lead.email) {
-    return `Perfect, ${lead.name}. What's the best email address to send your details to?`;
+    return `Perfect, ${lead.name} (${lead.budget} noted). What's your email address so we can send you the details?`;
   }
   if (!lead.whatsapp) {
-    return `Thanks! Could you also share your WhatsApp number (with country code) so our team can reach you quickly?`;
+    return `Thanks! Could you also share your WhatsApp number (with country code) so our team can message you directly?`;
   }
   if (!lead.preferredTime) {
-    return `Great! Lastly, what day and time works best for a quick consultation or viewing?`;
+    return `Awesome! Last step — what day and time works best for a quick call or visit?`;
   }
-  return `All set, ${lead.name}! Your appointment for "${lead.need}" is booked for ${lead.preferredTime}. We've saved your email (${lead.email}) & WhatsApp (${lead.whatsapp}) in our Owner CRM.`;
+  if (low.includes("thank")) {
+    return `You're most welcome, ${lead.name}! Our team will reach out to you on WhatsApp (${lead.whatsapp}) before ${lead.preferredTime}.`;
+  }
+  return `All set, ${lead.name}! Your booking for "${lead.need}" is confirmed for ${lead.preferredTime}. We've saved your email (${lead.email}) and WhatsApp (${lead.whatsapp}) in our Owner CRM.`;
 }
 
 async function persistIfMeaningful(sessionId: string, nicheId: NicheId, lead: LeadState) {
@@ -122,7 +161,7 @@ export async function POST(req: NextRequest) {
       const updatedLead = extractFallbackFields(lastUserMsg, currentLead);
       const storage = await persistIfMeaningful(sessionId, nicheId, updatedLead);
       return NextResponse.json({
-        reply: buildFallbackReply(updatedLead, niche.businessName),
+        reply: buildFallbackReply(updatedLead, lastUserMsg, niche.businessName),
         leadState: updatedLead,
         mode: "demo",
         storage,
@@ -166,7 +205,7 @@ Respond ONLY with valid JSON (no markdown fences) in this exact shape:
       const updatedLead = extractFallbackFields(lastUserMsg, currentLead);
       const storage = await persistIfMeaningful(sessionId, nicheId, updatedLead);
       return NextResponse.json({
-        reply: buildFallbackReply(updatedLead, niche.businessName),
+        reply: buildFallbackReply(updatedLead, lastUserMsg, niche.businessName),
         leadState: updatedLead,
         mode: "demo-fallback",
         storage,
@@ -180,7 +219,7 @@ Respond ONLY with valid JSON (no markdown fences) in this exact shape:
     const storage = await persistIfMeaningful(sessionId, nicheId, updatedLead);
 
     return NextResponse.json({
-      reply: parsed.reply || buildFallbackReply(updatedLead, niche.businessName),
+      reply: parsed.reply || buildFallbackReply(updatedLead, lastUserMsg, niche.businessName),
       leadState: updatedLead,
       mode: "gemini-live",
       storage,
